@@ -1,25 +1,73 @@
 # Wazuh + OPNsense Active Response
 
-Automatically blocks SSH brute-force sources on an OPNsense firewall when Wazuh
-detects them, and unblocks them after a timeout.
+[![tests](https://github.com/migu-2006/wazuh-opnsense-active-response/actions/workflows/tests.yml/badge.svg)](https://github.com/migu-2006/wazuh-opnsense-active-response/actions/workflows/tests.yml)
 
+Someone tries to guess a server's SSH password. This project notices the attack and
+blocks the attacker at the firewall, with nobody at the keyboard. When the timeout
+ends, it removes the block.
+
+It connects two open-source tools:
+
+- **[Wazuh](https://wazuh.com)** reads the server's logs and detects the attack.
+- **[OPNsense](https://opnsense.org)** is the firewall that stops the attacker.
+
+The Python script in this repository is the link between them.
+
+## How it works
+
+```mermaid
+flowchart LR
+    K["Attacker<br/>Kali Linux<br/>192.168.100.5"]
+    F["Firewall<br/>OPNsense<br/>192.168.100.32 / 10.10.99.1"]
+    W["SSH server + Wazuh manager<br/>10.10.99.10"]
+    K -- "1. SSH password guessing" --> F
+    F -- "2. port 22 forwarded" --> W
+    W -- "3. attack detected:<br/>script calls the HTTPS API" --> F
+    F -. "4. new connections blocked" .-x K
 ```
-SSH target --logs--> Wazuh manager --rule 5763/5712--> opnsense-block.py
-                                                             |
-Attacker --X-- OPNsense <--HTTPS API: alias add/delete-------+
-```
 
-## What the script handles
+This is the VirtualBox lab where the project was tested. The Wazuh manager is also the
+SSH server under attack.
 
-- **False success:** the OPNsense API returns HTTP 200 even when a change fails, so
-  the script checks for `status == "done"` in the response body.
-- **Failed blocks:** it blocks first and registers the timeout with Wazuh second. If
-  the API call fails, the next alert tries again.
-- **Slow firewall:** each API call has a 3-second timeout and at most 3 attempts.
-  Wazuh runs these scripts one at a time, so a hung call would delay every response.
-- **Credentials:** the API key lives in a root-only file, and the script sends it only
-  over HTTPS to a host whose certificate it trusts.
-- **Whitelist:** accepts single addresses and subnets.
+1. The attacker tries many SSH passwords.
+2. Wazuh sees the failed logins and raises a brute-force alert (rule 5763 or 5712).
+3. Wazuh runs `opnsense-block.py`, which adds the attacker's IP to a blocklist on
+   OPNsense.
+4. OPNsense drops new connections from that IP. After the timeout, Wazuh runs the
+   script again to remove it.
+
+## Tested in the lab
+
+With the timeout set to 60 seconds, the attack from Kali gave this result:
+
+| Time | What happened |
+|---|---|
+| 23:35:08 | Attack detected, `192.168.100.5` added to the blocklist |
+| 23:36:08 | `192.168.100.5` removed from the blocklist |
+
+A connection test from Kali (`nc` to port 22) while its IP was blocked failed with
+`connection timed out`, so the firewall really does stop the traffic.
+
+![Active response log on the Wazuh manager](docs/active-response-log.png)
+
+The last two lines come from the current script. The lines above them come from the
+first version and show two of the problems described below.
+
+## Lessons learned
+
+- **"HTTP 200" does not mean "blocked".** OPNsense answers `HTTP 200` even when a change
+  fails. The first version logged that as success. The script now looks for
+  `status == "done"` in the response.
+- **Automatic blocking can lock out the administrator.** At 22:06 the first version
+  blocked `10.10.10.50`, the lab's own admin workstation. The whitelist now accepts
+  whole subnets, and the example config includes the admin network.
+- **Order matters.** If Wazuh registers the timeout before the block succeeds, a failed
+  block is not retried while the timeout runs. The script blocks first and registers
+  second, so the next alert tries again.
+- **A slow firewall must not stop everything else.** Wazuh runs these scripts one at a
+  time. Each API call has a 3-second timeout and at most 3 attempts.
+- **The API key needs protection.** It lives in a file only root can read, and is sent
+  only over HTTPS to a firewall whose certificate is trusted.
 
 ## Requirements
 
@@ -89,10 +137,6 @@ python3 -m unittest discover -s tests -v
 
 The tests need `openssl`. They run the script against a local HTTPS server that imitates
 OPNsense and a simulated Wazuh `execd`, not against a real firewall.
-
-The full flow was also tested by hand in a VirtualBox lab, with a 60-second timeout: a
-brute-force attempt from Kali was detected, new SSH connections from it timed out while
-it was blocked, and the address was removed from the alias after 60 seconds.
 
 ## Limitations
 
