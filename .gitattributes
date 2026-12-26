@@ -1,0 +1,2 @@
+# A CRLF shebang breaks the script on Linux.
+* text=auto eol=lf

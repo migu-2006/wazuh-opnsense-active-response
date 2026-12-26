@@ -1,0 +1,8 @@
+{
+  "url": "https://OPNsense.internal",
+  "alias": "WAZUH_BLOCKLIST",
+  "key": "REPLACE_WITH_API_KEY",
+  "secret": "REPLACE_WITH_API_SECRET",
+  "cafile": "/var/ossec/etc/opnsense-ca.pem",
+  "whitelist": ["127.0.0.0/8", "10.10.99.0/24", "10.10.10.0/24"]
+}

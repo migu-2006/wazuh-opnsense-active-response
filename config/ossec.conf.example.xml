@@ -1,0 +1,16 @@
+<!-- Merge into /var/ossec/etc/ossec.conf on the Wazuh manager. -->
+<ossec_config>
+  <command>
+    <name>opnsense-block</name>
+    <executable>opnsense-block.py</executable>
+    <timeout_allowed>yes</timeout_allowed>
+  </command>
+
+  <!-- 5763: SSH brute force, existing user. 5712: non-existent user. -->
+  <active-response>
+    <command>opnsense-block</command>
+    <location>server</location>
+    <rules_id>5763,5712</rules_id>
+    <timeout>600</timeout>
+  </active-response>
+</ossec_config>

@@ -1,0 +1,6 @@
+__pycache__/
+opnsense-ar.json
+*apikey*
+*.pem
+*.key
+*.log
